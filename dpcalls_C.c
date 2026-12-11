@@ -1360,7 +1360,7 @@ int dp_rnd(int max)
 int dp_rnd_range(int min, int max)
 {
     if (min > max) { int t = min; min = max; max = t; }
-    return min + (int)dp__below((uint64_t)((long long)max - (long long)min + 1));
+    return (int)((long long)min + (long long)dp__below((uint64_t)((long long)max - (long long)min + 1)));
 }
 
 double dp_rndf(void)
@@ -1382,17 +1382,20 @@ char dp_json_locale_point(void)
 double dp_json_strtod(const char *ascii)
 {
     char pt = dp_json_locale_point();
-    char buf[512];
+    char local[512], *buf;
+    double result;
     size_t n, k;
 
     if (!ascii) return 0.0;
     if (pt == '.') return strtod(ascii, NULL);
 
     n = strlen(ascii);
-    if (n >= sizeof(buf)) n = sizeof(buf) - 1;
+    buf = n < sizeof(local) ? local : (char*)dp_xmalloc(n + 1);
     for (k = 0; k < n; ++k) buf[k] = (ascii[k] == '.') ? pt : ascii[k];
     buf[n] = '\0';
-    return strtod(buf, NULL);
+    result = strtod(buf, NULL);
+    if (buf != local) dp_free(buf);
+    return result;
 }
 
 void dp_json_dtoa(double v, char *buf, size_t n)
@@ -1455,11 +1458,19 @@ dp_json *dp_json_new_int(long long x)
     return v;
 }
 
+/* 2^63 is exactly representable in double, unlike LLONG_MAX.
+ * Both comparisons also reject NaN; never cast an out-of-range value. */
+static long long dp__json_double_to_int(double x, long long def)
+{
+    return (x >= -9223372036854775808.0 && x < 9223372036854775808.0)
+        ? (long long)x : def;
+}
+
 dp_json *dp_json_new_double(double x)
 {
     dp_json *v = dp__json_alloc(DP_JSON_NUMBER);
     v->d = x;
-    v->i = (long long)x;
+    v->i = dp__json_double_to_int(x, 0);
     v->is_int = 0;
     return v;
 }
@@ -1549,7 +1560,7 @@ double dp_json_as_double(const dp_json *v, double def)
 long long dp_json_as_int(const dp_json *v, long long def)
 {
     if (!v) return def;
-    if (v->type == DP_JSON_NUMBER) return v->is_int ? v->i : (long long)v->d;
+    if (v->type == DP_JSON_NUMBER) return v->is_int ? v->i : dp__json_double_to_int(v->d, def);
     if (v->type == DP_JSON_BOOL) return v->b ? 1 : 0;
     return def;
 }
@@ -1937,22 +1948,18 @@ static int dp__jp_string(dp__jp *p, dp_u32 *out)
 
 static void dp__jp_number(dp__jp *p, dp_json *out)
 {
-    char raw[512];
-    size_t rn = 0;
+    char local[512], *raw;
+    size_t start = p->i, rn, k;
     int is_int = 1, neg = 0;
 
-#define DP__RAW_PUT(ch) do { if (rn + 1 < sizeof(raw)) raw[rn++] = (char)(ch); } while (0)
-
-    if (dp__jp_cur(p) == '-') { neg = 1; DP__RAW_PUT('-'); dp__jp_adv(p); }
+    if (dp__jp_cur(p) == '-') { neg = 1; dp__jp_adv(p); }
 
     if (dp__jp_eof(p)) { dp__jp_fail(p, "оборванное число"); return; }
 
     if (dp__jp_cur(p) == '0') {
-        DP__RAW_PUT('0');
         dp__jp_adv(p);
     } else if (dp__jp_cur(p) >= '1' && dp__jp_cur(p) <= '9') {
         while (!dp__jp_eof(p) && dp__jp_cur(p) >= '0' && dp__jp_cur(p) <= '9') {
-            DP__RAW_PUT(dp__jp_cur(p));
             dp__jp_adv(p);
         }
     } else {
@@ -1962,24 +1969,20 @@ static void dp__jp_number(dp__jp *p, dp_json *out)
 
     if (!dp__jp_eof(p) && dp__jp_cur(p) == '.') {
         is_int = 0;
-        DP__RAW_PUT('.');
         dp__jp_adv(p);
         if (dp__jp_eof(p) || dp__jp_cur(p) < '0' || dp__jp_cur(p) > '9') {
             dp__jp_fail(p, "ожидалась цифра после точки");
             return;
         }
         while (!dp__jp_eof(p) && dp__jp_cur(p) >= '0' && dp__jp_cur(p) <= '9') {
-            DP__RAW_PUT(dp__jp_cur(p));
             dp__jp_adv(p);
         }
     }
 
     if (!dp__jp_eof(p) && (dp__jp_cur(p) == 'e' || dp__jp_cur(p) == 'E')) {
         is_int = 0;
-        DP__RAW_PUT('e');
         dp__jp_adv(p);
         if (!dp__jp_eof(p) && (dp__jp_cur(p) == '+' || dp__jp_cur(p) == '-')) {
-            DP__RAW_PUT(dp__jp_cur(p));
             dp__jp_adv(p);
         }
         if (dp__jp_eof(p) || dp__jp_cur(p) < '0' || dp__jp_cur(p) > '9') {
@@ -1987,12 +1990,14 @@ static void dp__jp_number(dp__jp *p, dp_json *out)
             return;
         }
         while (!dp__jp_eof(p) && dp__jp_cur(p) >= '0' && dp__jp_cur(p) <= '9') {
-            DP__RAW_PUT(dp__jp_cur(p));
             dp__jp_adv(p);
         }
     }
+    /* Copy the full validated token, including a potentially distant exponent. */
+    rn = p->i - start;
+    raw = rn < sizeof(local) ? local : (char*)dp_xmalloc(rn + 1);
+    for (k = 0; k < rn; ++k) raw[k] = (char)p->s->p[start + k];
     raw[rn] = '\0';
-#undef DP__RAW_PUT
 
     if (is_int) {
         /* Пытаемся сохранить точное целое; при переполнении падаем в double. */
@@ -2009,15 +2014,17 @@ static void dp__jp_number(dp__jp *p, dp_json *out)
         if (!overflow && acc <= limit) {
             out->type = DP_JSON_NUMBER;
             out->is_int = 1;
-            out->i = neg ? (long long)(0ull - acc) : (long long)acc;
+            out->i = neg ? (acc == 9223372036854775808ull ? LLONG_MIN : -(long long)acc) : (long long)acc;
             out->d = (double)out->i;
+            if (raw != local) dp_free(raw);
             return;
         }
     }
     out->type = DP_JSON_NUMBER;
     out->is_int = 0;
     out->d = dp_json_strtod(raw);
-    out->i = (long long)out->d;
+    out->i = dp__json_double_to_int(out->d, 0);
+    if (raw != local) dp_free(raw);
 }
 
 static void dp__jp_value(dp__jp *p, dp_json *out, size_t depth);
