@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build and run all four test executables outside the source tree.
+# Build and run the test executables outside the source tree.
 set -euo pipefail
 
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
@@ -32,4 +32,9 @@ if [[ ${SHORT_WCHAR:-0} != 1 ]]; then
         "${CXX:-g++}" "-std=${CPPSTD:-c++11}" "${flags[@]}" "$root/$name.cpp" -o "$name"
         "./$name"
     done
+
+    echo "=== test_parity (${CSTD:-c99} / ${CPPSTD:-c++11}) ==="
+    "${CC:-gcc}" "-std=${CSTD:-c99}" "${flags[@]}" -c "$root/dpcalls_C.c" -o dpcalls_C.o
+    "${CXX:-g++}" "-std=${CPPSTD:-c++11}" "${flags[@]}" -I"$root" "$root/tests/test_parity.cpp" dpcalls_C.o -o test_parity
+    ./test_parity
 fi

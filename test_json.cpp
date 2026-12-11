@@ -204,6 +204,9 @@ int main()
     {
         const char* loc = std::setlocale(LC_NUMERIC, "de_DE.UTF-8");
         if (!loc) loc = std::setlocale(LC_NUMERIC, "ru_RU.UTF-8");
+#if defined(_WIN32)
+        if (!loc) loc = std::setlocale(LC_NUMERIC, "German_Germany.1252");
+#endif
         if (loc) {
             assert(P("1.5").as_double() == 1.5);
             assert(P("1." + std::string(600, '0') + "e2").as_double() == 100.0);

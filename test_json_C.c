@@ -312,6 +312,9 @@ int main(void)
     {
         const char *loc = setlocale(LC_NUMERIC, "de_DE.UTF-8");
         if (!loc) loc = setlocale(LC_NUMERIC, "ru_RU.UTF-8");
+#if defined(_WIN32)
+        if (!loc) loc = setlocale(LC_NUMERIC, "German_Germany.1252");
+#endif
         if (loc) {
             dp_json *v = P("1.5", NULL);
             dp_json *n = dp_json_new_double(1.5);

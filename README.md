@@ -16,13 +16,44 @@ SANITIZE=1 bash scripts/test.sh
 SHORT_WCHAR=1 bash scripts/test.sh
 ```
 
-CI запускает четыре тестовых программы с предупреждениями как ошибками,
+CI запускает пять тестовых программ с предупреждениями как ошибками,
 матрицу C99/C11/C17/C2x и C++11/14/17/20, ASan/LSan/UBSan (включая
 `float-cast-overflow`), а также C-тесты с 16-битным `wchar_t`.
 Последний режим моделирует ветку UTF-16, но не заменяет тестирование под Windows.
 Для проверки десятичной запятой в Linux установите локаль `de_DE.UTF-8`
 (или `ru_RU.UTF-8`); CI генерирует её отдельно.
 Тесты работают во временной директории и не оставляют файлов в исходниках.
+
+## CMake (C и C++)
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release
+ctest --test-dir build -C Release --output-on-failure
+cmake --install build --config Release --prefix stage
+```
+
+В другом CMake-проекте подключите нужную реализацию через
+`add_subdirectory(...)` либо `find_package(dpcalls CONFIG REQUIRED)`
+(передайте путь к установленной библиотеке через `CMAKE_PREFIX_PATH`):
+
+```cmake
+target_link_libraries(my_c_app PRIVATE dpcalls::c)
+target_link_libraries(my_cpp_app PRIVATE dpcalls::cpp)
+```
+
+`dpcalls::c` — статическая библиотека, `dpcalls::cpp` — header-only.
+`-DBUILD_TESTING=OFF` отключает тестовые программы.
+На Windows с MSVC C-часть собирается в режиме C11; исходники UTF-8.
+CMake/CTest проверяет также совместимость установленного пакета с отдельным
+проектом-потребителем.
+
+CI включает нативные Linux и Windows проверки, а для Android — кросс-сборку
+NDK (API 24, arm64-v8a, armeabi-v7a, x86_64) библиотеки и тестовых программ.
+Кросс-сборка не подтверждает запуск на Android-устройстве.
+Дифференциальный тест сравнивает C/C++ на 10 настройках кодировок, всех 256
+байтах, детерминированных повреждённых потоках и строгом/расширенном JSON,
+включая координаты ошибок и печать с отступами/ASCII-экранированием.
 
 ## dpcalls_C — сборка и краткая шпаргалка
 
