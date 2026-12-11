@@ -1001,8 +1001,11 @@ inline bool input_line(std::basic_string<CharT>& out,
 
 inline std::mt19937& rng()
 {
+    // A separate static object avoids referring to gen in its own initializer,
+    // which MSVC rejects.
+    static int seed_anchor;
     static std::mt19937 gen(static_cast<unsigned>(std::time(0)) ^
-                            static_cast<unsigned>(reinterpret_cast<std::size_t>(&gen)));
+                            static_cast<unsigned>(reinterpret_cast<std::size_t>(&seed_anchor)));
     return gen;
 }
 
@@ -1133,13 +1136,20 @@ struct JsonError {
 
 // --- Значение ---------------------------------------------------------
 
+inline long long json_double_to_int(double v, long long def)
+{
+    // LLONG_MAX rounds up to 2^63 as a double. Reject that endpoint and NaN.
+    return (v >= -9223372036854775808.0 && v < 9223372036854775808.0)
+        ? (long long)v : def;
+}
+
 class Json {
 public:
     Json() : t_(JSON_NULL), b_(false), d_(0.0), i_(0), isint_(false) {}
     Json(bool v) : t_(JSON_BOOL), b_(v), d_(v ? 1.0 : 0.0), i_(v ? 1 : 0), isint_(false) {}
     Json(int v) : t_(JSON_NUMBER), b_(false), d_((double)v), i_(v), isint_(true) {}
     Json(long long v) : t_(JSON_NUMBER), b_(false), d_((double)v), i_(v), isint_(true) {}
-    Json(double v) : t_(JSON_NUMBER), b_(false), d_(v), i_((long long)v), isint_(false) {}
+    Json(double v) : t_(JSON_NUMBER), b_(false), d_(v), i_(json_double_to_int(v, 0)), isint_(false) {}
 
     Json(const std::string& v)  : t_(JSON_STRING), b_(false), d_(0), i_(0), isint_(false), s_(conv<char>::to32(v)) {}
     Json(const char* v)         : t_(JSON_STRING), b_(false), d_(0), i_(0), isint_(false), s_(conv<char>::to32(std::string(v ? v : ""))) {}
@@ -1185,7 +1195,7 @@ public:
     }
     long long as_int(long long def = 0) const
     {
-        if (t_ == JSON_NUMBER) return isint_ ? i_ : (long long)d_;
+        if (t_ == JSON_NUMBER) return isint_ ? i_ : json_double_to_int(d_, def);
         if (t_ == JSON_BOOL) return b_ ? 1 : 0;
         return def;
     }
@@ -1680,7 +1690,7 @@ private:
             }
             unsigned long long limit = neg ? 9223372036854775808ull : 9223372036854775807ull;
             if (!overflow && acc <= limit) {
-                out = Json(neg ? (long long)(0ull - acc) : (long long)acc);
+                out = Json(neg ? (acc == 9223372036854775808ull ? LLONG_MIN : -(long long)acc) : (long long)acc);
                 return;
             }
         }

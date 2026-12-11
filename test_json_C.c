@@ -8,6 +8,8 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <locale.h>
+#include <limits.h>
+#include <math.h>
 
 static dp_json *P(const char *s, const dp_json_options *o)
 {
@@ -91,6 +93,34 @@ int main(void)
         v = P("99999999999999999999", NULL);               /* переполнение -> double */
         assert(dp_json_is_number(v) && !dp_json_is_int(v));
         dp_json_free(v);
+    }
+
+    /* Floating point -> integer boundaries, non-finite values and long tokens. */
+    {
+        const long long fallback = -123;
+        char long_number[607];
+        dp_json *v;
+        v = P("9223372036854775808", NULL);
+        assert(dp_json_as_int(v, fallback) == fallback); dp_json_free(v);
+        v = P("-9223372036854775808.0", NULL);
+        assert(dp_json_as_int(v, fallback) == LLONG_MIN); dp_json_free(v);
+        v = P("9223372036854774784.0", NULL);
+        assert(dp_json_as_int(v, fallback) == 9223372036854774784LL); dp_json_free(v);
+        v = P("-1.9", NULL);
+        assert(dp_json_as_int(v, fallback) == -1); dp_json_free(v);
+        v = P("1e9999", NULL);
+        assert(dp_json_as_int(v, fallback) == fallback); dp_json_free(v);
+        v = P("-1e9999", NULL);
+        assert(dump_eq(v, "null")); dp_json_free(v);
+        v = dp_json_new_double(NAN);
+        assert(dp_json_as_int(v, fallback) == fallback); dp_json_free(v);
+        memcpy(long_number, "1.", 2);
+        memset(long_number + 2, '0', 600);
+        memcpy(long_number + 602, "e2", 3);
+        v = P(long_number, NULL);
+        assert(dp_json_as_double(v, 0) == 100.0); dp_json_free(v);
+        strcat(long_number, "e");
+        bad(long_number, NULL);
     }
 
     /* ---- 3. массивы и объекты ---- */
@@ -282,9 +312,20 @@ int main(void)
     {
         const char *loc = setlocale(LC_NUMERIC, "de_DE.UTF-8");
         if (!loc) loc = setlocale(LC_NUMERIC, "ru_RU.UTF-8");
+#if defined(_WIN32)
+        if (!loc) loc = setlocale(LC_NUMERIC, "German_Germany.1252");
+#endif
         if (loc) {
             dp_json *v = P("1.5", NULL);
             dp_json *n = dp_json_new_double(1.5);
+            char long_number[605];
+            dp_json *large;
+            memcpy(long_number, "1.", 2);
+            memset(long_number + 2, '0', 600);
+            memcpy(long_number + 602, "e2", 3);
+            large = P(long_number, NULL);
+            assert(dp_json_as_double(large, 0) == 100.0);
+            dp_json_free(large);
             assert(dp_json_as_double(v, 0) == 1.5);
             assert(dump_eq(n, "1.5"));
             printf("локаль       : %s — разбор и печать не сломались\n", loc);

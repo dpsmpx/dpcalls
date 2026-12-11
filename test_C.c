@@ -7,6 +7,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
+#include <limits.h>
 
 /* сравнение строк любого типа символа через UTF-8 */
 static int eq_x(const void *a, dp_chartype ta, const void *b, dp_chartype tb)
@@ -261,6 +262,14 @@ int main(void)
             int b = dp_rnd_range(-5, 5);
             assert(a >= 0 && a < 10);
             assert(b >= -5 && b <= 5);
+        }
+        /* Full int range and reversed endpoints must not overflow. */
+        dp_rnd_seed(42);
+        for (i = 0; i < 1000; ++i) {
+            (void)dp_rnd_range(INT_MIN, INT_MAX);
+            (void)dp_rnd_range(INT_MAX, INT_MIN);
+            assert(dp_rnd_range(INT_MIN, INT_MIN) == INT_MIN);
+            assert(dp_rnd_range(INT_MAX, INT_MAX) == INT_MAX);
         }
         first = dp_rnd(1000000);
         for (i = 0; i < 10 && !varied; ++i)

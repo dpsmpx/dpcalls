@@ -389,6 +389,7 @@ int dp_json_is_object(const dp_json *v);
 /* --- Чтение значений --- */
 int       dp_json_as_bool  (const dp_json *v, int def);
 double    dp_json_as_double(const dp_json *v, double def);
+/* For double: truncate toward zero; return def for NaN, infinity or overflow. */
 long long dp_json_as_int   (const dp_json *v, long long def);
 /* malloc-строка, освобождать через dp_free() */
 void     *dp_json_as_str_x (const dp_json *v, dp_chartype t);

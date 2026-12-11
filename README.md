@@ -1,4 +1,61 @@
-# dpcalls_C — сборка и краткая шпаргалка
+# dpcalls — утилиты C и C++
+
+[![C and C++ CI](https://github.com/dpsmpx/dpcalls/actions/workflows/ci.yml/badge.svg)](https://github.com/dpsmpx/dpcalls/actions/workflows/ci.yml)
+
+Библиотека для работы с текстом, кодировками и JSON без внешних зависимостей.
+C99+ — `dpcalls_C.h` и `dpcalls_C.c`; C++11+ — header-only `dpcalls.h`.
+
+## Автоматические тесты
+
+В Linux (Bash, GCC и G++):
+
+```sh
+bash scripts/test.sh
+CSTD=c2x CPPSTD=c++20 bash scripts/test.sh
+SANITIZE=1 bash scripts/test.sh
+SHORT_WCHAR=1 bash scripts/test.sh
+```
+
+CI запускает пять тестовых программ с предупреждениями как ошибками,
+матрицу C99/C11/C17/C2x и C++11/14/17/20, ASan/LSan/UBSan (включая
+`float-cast-overflow`), а также C-тесты с 16-битным `wchar_t`.
+Последний режим моделирует ветку UTF-16, но не заменяет тестирование под Windows.
+Для проверки десятичной запятой в Linux установите локаль `de_DE.UTF-8`
+(или `ru_RU.UTF-8`); CI генерирует её отдельно.
+Тесты работают во временной директории и не оставляют файлов в исходниках.
+
+## CMake (C и C++)
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release
+ctest --test-dir build -C Release --output-on-failure
+cmake --install build --config Release --prefix stage
+```
+
+В другом CMake-проекте подключите нужную реализацию через
+`add_subdirectory(...)` либо `find_package(dpcalls CONFIG REQUIRED)`
+(передайте путь к установленной библиотеке через `CMAKE_PREFIX_PATH`):
+
+```cmake
+target_link_libraries(my_c_app PRIVATE dpcalls::c)
+target_link_libraries(my_cpp_app PRIVATE dpcalls::cpp)
+```
+
+`dpcalls::c` — статическая библиотека, `dpcalls::cpp` — header-only.
+`-DBUILD_TESTING=OFF` отключает тестовые программы.
+На Windows с MSVC C-часть собирается в режиме C11; исходники UTF-8.
+CMake/CTest проверяет также совместимость установленного пакета с отдельным
+проектом-потребителем.
+
+CI включает нативные Linux и Windows проверки, а для Android — кросс-сборку
+NDK (API 24, arm64-v8a, armeabi-v7a, x86_64) библиотеки и тестовых программ.
+Кросс-сборка не подтверждает запуск на Android-устройстве.
+Дифференциальный тест сравнивает C/C++ на 10 настройках кодировок, всех 256
+байтах, детерминированных повреждённых потоках и строгом/расширенном JSON,
+включая координаты ошибок и печать с отступами/ASCII-экранированием.
+
+## dpcalls_C — сборка и краткая шпаргалка
 
 ## Сборка
 
@@ -7,9 +64,8 @@ gcc -std=c99 -Wall -Wextra -c dpcalls_C.c
 gcc -std=c99 -o myapp main.c dpcalls_C.o
 ```
 
-Проверено на gcc 13 в режимах c99 / c11 / c17 / c2x, с `-Wall -Wextra -pedantic
--Wshadow -Wconversion` — без предупреждений. ASan + UBSan + LeakSanitizer чисто.
-Отдельно проверена ветка `sizeof(wchar_t) == 2` (Windows) через `-fshort-wchar`.
+Параметры автоматической проверки приведены выше; `-fshort-wchar` используется
+для проверки ветки `sizeof(wchar_t) == 2` в C.
 
 ## Главное отличие от C++ версии: владение памятью
 
@@ -94,7 +150,10 @@ int main(void)
   включаются опцией — удобно для конфигов.
 - Точные целые: `9007199254740993` (2^53+1) переживает круговой прогон, потому
   что целые хранятся как `long long` отдельно от `double`. При переполнении
-  `long long` значение молча уходит в `double`.
+  `long long` значение уходит в `double`. При чтении через `as_int(def)` /
+  `dp_json_as_int(v, def)` дробная часть отбрасывается, а для NaN, бесконечности
+  или выхода за диапазон 64-битного знакового целого возвращается `def`.
+  Длинные числовые токены C-парсер не усекает.
 - Печать `double` подбирает точность 15→17 знаков, пока обратный разбор не даст
   ровно исходное значение. `NaN` и бесконечности печатаются как `null` — в JSON
   их нет.

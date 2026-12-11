@@ -4,6 +4,7 @@
 #include "dpcalls.h"
 #include <cassert>
 #include <iostream>
+#include <limits>
 
 static dp::Json P(const std::string& s, const dp::JsonOptions& o = dp::JsonOptions())
 {
@@ -46,6 +47,21 @@ int main()
         // переполнение -> double, без падения
         assert(P("99999999999999999999").is_number());
         assert(!P("99999999999999999999").is_int());
+    }
+
+    // Floating point -> integer boundaries, non-finite values and long tokens.
+    {
+        const long long fallback = -123;
+        assert(P("9223372036854775808").as_int(fallback) == fallback);
+        assert(P("-9223372036854775808.0").as_int(fallback) == LLONG_MIN);
+        assert(P("9223372036854774784.0").as_int(fallback) == 9223372036854774784LL);
+        assert(P("-1.9").as_int(fallback) == -1);
+        assert(P("1e9999").as_int(fallback) == fallback);
+        assert(P("-1e9999").dump() == "null");
+        assert(dp::Json(std::numeric_limits<double>::quiet_NaN()).as_int(fallback) == fallback);
+        const std::string long_number = "1." + std::string(600, '0') + "e2";
+        assert(P(long_number).as_double() == 100.0);
+        bad(long_number + "e");
     }
 
     // ---- 3. массивы и объекты ----
@@ -188,8 +204,12 @@ int main()
     {
         const char* loc = std::setlocale(LC_NUMERIC, "de_DE.UTF-8");
         if (!loc) loc = std::setlocale(LC_NUMERIC, "ru_RU.UTF-8");
+#if defined(_WIN32)
+        if (!loc) loc = std::setlocale(LC_NUMERIC, "German_Germany.1252");
+#endif
         if (loc) {
             assert(P("1.5").as_double() == 1.5);
+            assert(P("1." + std::string(600, '0') + "e2").as_double() == 100.0);
             assert(dp::Json(1.5).dump() == "1.5");
             std::cout << "локаль       : " << loc << " — разбор и печать не сломались\n";
         } else {
