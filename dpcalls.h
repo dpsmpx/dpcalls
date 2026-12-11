@@ -1001,8 +1001,11 @@ inline bool input_line(std::basic_string<CharT>& out,
 
 inline std::mt19937& rng()
 {
+    // A separate static object avoids referring to gen in its own initializer,
+    // which MSVC rejects.
+    static int seed_anchor;
     static std::mt19937 gen(static_cast<unsigned>(std::time(0)) ^
-                            static_cast<unsigned>(reinterpret_cast<std::size_t>(&gen)));
+                            static_cast<unsigned>(reinterpret_cast<std::size_t>(&seed_anchor)));
     return gen;
 }
 

@@ -114,6 +114,10 @@ int main()
     assert(dp::encode(U"a\u4E2Db", dp::cs_cp1251()) == "a?b");
 
     // ---- 16. rnd ----
+    dp::rnd_seed(1234);
+    int seeded = dp::rnd(1000000);
+    dp::rnd_seed(1234);
+    assert(dp::rnd(1000000) == seeded);
     for (int i = 0; i < 1000; ++i) {
         int a = dp::rnd(10);
         int b = dp::rnd(-5, 5);
